@@ -277,6 +277,11 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
     sendOrCopy(inv, reviewRequestMessage(inv.customer_name));
   };
 
+  // Derive the live record from state so preview/edit reflect saved changes
+  // instead of a stale snapshot captured when the modal was opened.
+  const previewInvoice = preview ? invoices.find(i => i.id === preview.id) || preview : null;
+  const editingInvoice = editing ? invoices.find(i => i.id === editing.id) || editing : null;
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between flex-wrap gap-2">
@@ -349,8 +354,9 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
         })}
         {filtered.length === 0 && <div className="card p-8 text-center"><FileText className="w-8 h-8 text-navy-600 mx-auto mb-2" /><p className="text-sm text-navy-300">No invoices in this view.</p></div>}
       </div>
-      {showAdd && <AddInvoiceModal jobs={jobs} customers={customers} nextNumber={nextNumber} onClose={() => setShowAdd(false)} onAdd={async (inv) => { await addInvoice(inv); setShowAdd(false); }} />}      {preview && <InvoicePreviewModal invoice={preview} job={jobFor(preview.job_id)} phone={phoneFor(preview)} email={emailFor(preview)} onClose={() => setPreview(null)} onMarkSent={async () => { await updateInvoiceStatus(preview.id, 'sent'); }} onMarkPaid={async () => { await updateInvoiceStatus(preview.id, 'paid'); }} onEdit={() => setEditing(preview)} onDelete={() => { setDeleteError(null); setPendingDelete(preview); }} />}
-      {editing && <EditInvoiceModal invoice={editing} onClose={() => setEditing(null)} onSave={async (id, updates) => { await updateInvoice(id, updates); setEditing(null); }} />}
+      {showAdd && <AddInvoiceModal jobs={jobs} customers={customers} nextNumber={nextNumber} onClose={() => setShowAdd(false)} onAdd={async (inv) => { await addInvoice(inv); setShowAdd(false); }} />}
+      {previewInvoice && <InvoicePreviewModal invoice={previewInvoice} job={jobFor(previewInvoice.job_id)} phone={phoneFor(previewInvoice)} email={emailFor(previewInvoice)} onClose={() => setPreview(null)} onMarkSent={async () => { await updateInvoiceStatus(previewInvoice.id, 'sent'); }} onMarkPaid={async () => { await updateInvoiceStatus(previewInvoice.id, 'paid'); }} onEdit={() => setEditing(previewInvoice)} onDelete={() => { setDeleteError(null); setPendingDelete(previewInvoice); }} />}
+      {editingInvoice && <EditInvoiceModal invoice={editingInvoice} onClose={() => setEditing(null)} onSave={async (id, updates) => { await updateInvoice(id, updates); setEditing(null); }} />}
       {pendingDelete && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-navy-950/80 backdrop-blur-sm p-4" onClick={() => !deleting && setPendingDelete(null)}>
           <div className="card w-full max-w-sm p-5 space-y-4" onClick={e => e.stopPropagation()}>
