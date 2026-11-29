@@ -22,8 +22,24 @@ function invoiceLineTotal(li: InvoiceLineItem): number {
   return Math.round(li.qty * li.unit_price * 100) / 100;
 }
 
+// line_items may come back from Supabase as an array or as a JSON string
+// depending on the driver path — always normalize to an array.
+function parseInvoiceLineItems(value: unknown): InvoiceLineItem[] {
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? (parsed as InvoiceLineItem[]) : [];
+    } catch { return []; }
+  }
+  return Array.isArray(value) ? (value as InvoiceLineItem[]) : [];
+}
+
+function invoiceDefaultLine(): InvoiceLineItem {
+  return { description: '', qty: 1, unit_price: 0, kind: 'labor' };
+}
+
 function invoiceTotals(inv: Pick<Invoice, 'amount' | 'line_items' | 'hst_applied'>): { subtotal: number; hst: number; grand: number } {
-  const items = Array.isArray(inv.line_items) ? inv.line_items : [];
+  const items = parseInvoiceLineItems(inv.line_items);
   const subtotal = items.length > 0
     ? Math.round(items.reduce((s, li) => s + invoiceLineTotal(li), 0) * 100) / 100
     : inv.amount;
@@ -49,7 +65,7 @@ function invoiceTotalsBlock(inv: Invoice): string[] {
 }
 
 function invoiceItemLines(inv: Invoice): string[] {
-  const items = Array.isArray(inv.line_items) ? inv.line_items : [];
+  const items = parseInvoiceLineItems(inv.line_items);
   return items.map(li =>
     `• [${li.kind === 'material' ? 'Material' : 'Labor'}] ${li.description} — ${li.qty} × ${formatCurrency(li.unit_price)} = ${formatCurrency(invoiceLineTotal(li))}`,
   );
@@ -60,7 +76,7 @@ function invoiceNotesLine(inv: Invoice): string {
 }
 
 function invoiceWhatsAppItemized(inv: Invoice, serviceLabel: string): string {
-  const items = Array.isArray(inv.line_items) ? inv.line_items : [];
+  const items = parseInvoiceLineItems(inv.line_items);
   if (items.length === 0) {
     return [
       invoiceGreeting(inv, serviceLabel),
@@ -90,7 +106,7 @@ function invoiceEmailSubject(inv: Invoice): string {
 }
 
 function invoiceEmailBody(inv: Invoice, serviceLabel: string): string {
-  const items = Array.isArray(inv.line_items) ? inv.line_items : [];
+  const items = parseInvoiceLineItems(inv.line_items);
   if (items.length === 0) {
     return [
       invoiceGreeting(inv, serviceLabel),
@@ -440,7 +456,7 @@ function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, 
           </div>
 
           {(() => {
-            const items = Array.isArray(invoice.line_items) ? invoice.line_items : [];
+            const items = parseInvoiceLineItems(invoice.line_items);
             if (items.length === 0) return null;
             const { subtotal, hst, grand } = invoiceTotals(invoice);
             return (
@@ -572,11 +588,10 @@ function EditInvoiceModal({ invoice, onClose, onSave }: {
   const [customerName, setCustomerName] = useState(invoice.customer_name);
   const [customerPhone, setCustomerPhone] = useState(invoice.customer_phone?.trim() || '');
   const [customerEmail, setCustomerEmail] = useState(invoice.customer_email?.trim() || '');
-  const [lineItems, setLineItems] = useState<InvoiceLineItem[]>(
-    (Array.isArray(invoice.line_items) && invoice.line_items.length > 0
-      ? invoice.line_items
-      : [{ description: '', qty: 1, unit_price: 0, kind: 'labor' as const }]),
-  );
+  const [lineItems, setLineItems] = useState<InvoiceLineItem[]>(() => {
+    const items = parseInvoiceLineItems(invoice.line_items);
+    return items.length > 0 ? items : [invoiceDefaultLine()];
+  });
   const [addHst, setAddHst] = useState(invoice.hst_applied ?? false);
   const [notes, setNotes] = useState(invoice.invoice_notes?.trim() || '');
   const [saving, setSaving] = useState(false);
@@ -590,6 +605,18 @@ function EditInvoiceModal({ invoice, onClose, onSave }: {
 
   const setLine = (idx: number, patch: Partial<InvoiceLineItem>) =>
     setLineItems(prev => prev.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
+
+  // Re-initialize the form whenever the invoice record changes (e.g. after a
+  // save merges the returned row into state) so the form never shows stale data.
+  useEffect(() => {
+    setCustomerName(invoice.customer_name);
+    setCustomerPhone(invoice.customer_phone?.trim() || '');
+    setCustomerEmail(invoice.customer_email?.trim() || '');
+    const items = parseInvoiceLineItems(invoice.line_items);
+    setLineItems(items.length > 0 ? items : [invoiceDefaultLine()]);
+    setAddHst(invoice.hst_applied ?? invoice.include_hst ?? false);
+    setNotes(invoice.invoice_notes?.trim() || invoice.notes?.trim() || '');
+  }, [invoice]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

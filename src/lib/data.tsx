@@ -261,8 +261,34 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const updateInvoice = useCallback(async (invoiceId: string, updates: Partial<Invoice>) => {
     setInvoices(prev => prev.map(i => i.id === invoiceId ? { ...i, ...updates } as Invoice : i));
-    const { error } = await supabase.from('invoices').update(updates).eq('id', invoiceId);
-    if (error) { await refresh(); throw error; }
+    const { data, error } = await supabase
+      .from('invoices')
+      .update({
+        customer_name: updates.customer_name,
+        amount: updates.amount,
+        line_items: updates.line_items ?? [],
+        subtotal: updates.subtotal ?? 0,
+        include_hst: updates.include_hst ?? false,
+        hst_applied: updates.hst_applied ?? updates.include_hst ?? false,
+        hst_amount: updates.hst_amount ?? 0,
+        invoice_notes: updates.invoice_notes ?? null,
+        notes: updates.notes ?? '',
+        customer_phone: updates.customer_phone ?? '',
+        customer_email: updates.customer_email ?? '',
+      })
+      .eq('id', invoiceId)
+      .select()
+      .single();
+    if (error) {
+      // eslint-disable-next-line no-alert
+      alert(`Could not save the invoice: ${error.message}`);
+      await refresh();
+      throw error;
+    }
+    if (data) {
+      const saved = normalizeInvoice(data as Invoice);
+      setInvoices(prev => prev.map(i => (i.id === invoiceId ? saved : i)));
+    }
   }, [refresh]);
 
   const deleteInvoice = useCallback(async (invoiceId: string) => {
