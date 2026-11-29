@@ -193,7 +193,43 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const addInvoice = useCallback(async (inv: Omit<Invoice, 'id' | 'created_at'>) => {
-    const { data, error } = await supabase.from('invoices').insert(inv).select().single();
+    const base = {
+      job_id: inv.job_id,
+      customer_id: inv.customer_id,
+      customer_name: inv.customer_name,
+      amount: inv.amount,
+      status: inv.status,
+      sent_at: inv.sent_at,
+      paid_at: inv.paid_at,
+    };
+    const extras = {
+      photo_report: inv.photo_report ?? null,
+      line_items: inv.line_items ?? [],
+      hst_applied: inv.hst_applied ?? false,
+      invoice_notes: inv.invoice_notes ?? null,
+    };
+
+    const runInsert = async (number: string, includeExtras: boolean) => {
+      const { data, error } = await supabase
+        .from('invoices')
+        .insert(includeExtras ? { ...base, ...extras, number } : { ...base, number })
+        .select()
+        .single();
+      return { data, error };
+    };
+
+    let { data, error } = await runInsert(inv.number, true);
+
+    // Duplicate invoice number (e.g. after a deleted invoice): retry once with a unique suffix.
+    if (error && (error.code === '23505' || /duplicate key|unique constraint/i.test(error.message))) {
+      ({ data, error } = await runInsert(`${inv.number}-${Date.now().toString(36).toUpperCase()}`, true));
+    }
+
+    // Optional-column rejection: retry with base fields only so the invoice still saves.
+    if (error && (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message))) {
+      ({ data, error } = await runInsert(inv.number, false));
+    }
+
     if (error) throw error;
     if (data) setInvoices(prev => [data, ...prev]);
   }, []);

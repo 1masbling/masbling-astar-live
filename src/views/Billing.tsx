@@ -170,6 +170,10 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
     sendOrCopy(inv, invoiceWhatsAppItemized(inv, job ? serviceDisplayName(job.service_key) : ''));
   };
 
+  // Avoid colliding invoice numbers after deleted invoices (the number column is unique).
+  const maxInvoiceNum = invoices.reduce((max, i) => Math.max(max, parseInt(i.number.split('-').pop() || '0', 10) || 0), 0);
+  const nextNumber = `INV-2026-${String(maxInvoiceNum + 1).padStart(3, '0')}`;
+
   const handleReviewRequest = (inv: Invoice) => {
     sendOrCopy(inv, reviewRequestMessage(inv.customer_name));
   };
@@ -229,7 +233,7 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
         })}
         {filtered.length === 0 && <div className="card p-8 text-center"><FileText className="w-8 h-8 text-navy-600 mx-auto mb-2" /><p className="text-sm text-navy-300">No invoices in this view.</p></div>}
       </div>
-      {showAdd && <AddInvoiceModal jobs={jobs} nextNumber={`INV-2026-${String(invoices.length + 1).padStart(3, '0')}`} onClose={() => setShowAdd(false)} onAdd={async (inv) => { await addInvoice(inv); setShowAdd(false); }} />}      {preview && <InvoicePreviewModal invoice={preview} job={jobFor(preview.job_id)} onClose={() => setPreview(null)} onMarkSent={async () => { await updateInvoiceStatus(preview.id, 'sent'); }} onMarkPaid={async () => { await updateInvoiceStatus(preview.id, 'paid'); }} />}
+      {showAdd && <AddInvoiceModal jobs={jobs} nextNumber={nextNumber} onClose={() => setShowAdd(false)} onAdd={async (inv) => { await addInvoice(inv); setShowAdd(false); }} />}      {preview && <InvoicePreviewModal invoice={preview} job={jobFor(preview.job_id)} onClose={() => setPreview(null)} onMarkSent={async () => { await updateInvoiceStatus(preview.id, 'sent'); }} onMarkPaid={async () => { await updateInvoiceStatus(preview.id, 'paid'); }} />}
     </div>
   );
 }
@@ -433,7 +437,11 @@ function AddInvoiceModal({ jobs, nextNumber, onClose, onAdd }: {
         hst_applied: useLineItems ? addHst : false,
         invoice_notes: notes.trim() || null,
       });
-    } catch (err) { console.error('Add invoice failed:', err); setError('Could not add the invoice. Please try again.'); } finally { setSaving(false); }
+    } catch (err) {
+      console.error('Add invoice failed:', err);
+      const msg = err instanceof Error && err.message ? err.message : '';
+      setError(msg ? `Could not add the invoice: ${msg}` : 'Could not add the invoice. Please try again.');
+    } finally { setSaving(false); }
   };
 
   return (
