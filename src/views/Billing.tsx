@@ -12,7 +12,7 @@ import { InvoiceStatusBadge } from '@/components/StatusBadges';
 import { exportInvoicesCsv } from '@/lib/export';
 import { getJobPhotoLog, subscribeToJobPhotoLog } from '@/lib/job-photo-log';
 import { captionMatchesCustomer, draftToReportItems, type PhotoReportDraftItem } from '@/lib/photo-report';
-import { invoiceWhatsAppMessage, reviewRequestMessage, whatsappUrl } from '@/lib/road-links';
+import { invoiceWhatsAppMessage, reviewRequestMessage, whatsappUrl, emailUrl } from '@/lib/road-links';
 import type { InvoiceLineItem } from '@/lib/types';
 
 const HST_RATE = 0.13;
@@ -47,6 +47,41 @@ function invoiceWhatsAppItemized(inv: Invoice, serviceLabel: string): string {
     '',
     `Subtotal: ${subtotal.toFixed(2)}`,
     hstLabel,
+    `Grand Total: ${grand.toFixed(2)}`,
+    '',
+    inv.invoice_notes?.trim() ? `Notes: ${inv.invoice_notes.trim()}` : '',
+    'Please send an Interac e-Transfer to masblingteam1@gmail.com (Auto-Deposit enabled — no security question needed). Thank you for your business! #MasblingAstarServices',
+  ].filter(Boolean).join('\n');
+}
+
+function invoiceEmailSubject(inv: Invoice): string {
+  return `Invoice ${inv.number} — Masbling Astar Services`;
+}
+
+function invoiceEmailBody(inv: Invoice, serviceLabel: string): string {
+  const items = Array.isArray(inv.line_items) ? inv.line_items : [];
+  const { subtotal, hst, grand } = invoiceTotals(inv);
+  const serviceLine = serviceLabel ? `Service: ${serviceLabel}\n` : '';
+  if (items.length === 0) {
+    return [
+      `Hi ${inv.customer_name.trim().split(/\s+/)[0] || 'there'},`,
+      '',
+      `Here is your invoice ${inv.number} from Masbling Astar Services.`,
+      serviceLine,
+      `Total: ${formatCurrency(inv.amount)}`,
+      '',
+      'Please send an Interac e-Transfer to masblingteam1@gmail.com (Auto-Deposit enabled — no security question needed). Thank you for your business! #MasblingAstarServices',
+    ].filter(l => l !== '').join('\n');
+  }
+  return [
+    `Hi ${inv.customer_name.trim().split(/\s+/)[0] || 'there'},`,
+    '',
+    `Here is your itemized invoice ${inv.number} from Masbling Astar Services.`,
+    serviceLine,
+    ...items.map(li => `- [${li.kind === 'material' ? 'Material' : 'Labor'}] ${li.description} — ${li.qty} x ${li.unit_price.toFixed(2)} = ${invoiceLineTotal(li).toFixed(2)}`),
+    '',
+    `Subtotal: ${subtotal.toFixed(2)}`,
+    inv.hst_applied ? `HST (13%): ${hst.toFixed(2)}` : 'HST: $0.00 (cash)',
     `Grand Total: ${grand.toFixed(2)}`,
     '',
     inv.invoice_notes?.trim() ? `Notes: ${inv.invoice_notes.trim()}` : '',
@@ -150,9 +185,16 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
   const filtered = invoices.filter(i => filter === 'all' || i.status === filter);
   const jobFor = (jobId: string | null) => jobs.find(j => j.id === jobId);
 
-  const phoneFor = (inv: Invoice) =>
-    customers.find(c => c.id === inv.customer_id || c.name.trim().toLowerCase() === inv.customer_name.trim().toLowerCase())?.phone || '';
+  const customerFor = (inv: Invoice) =>
+    customers.find(c => c.id === inv.customer_id || c.name.trim().toLowerCase() === inv.customer_name.trim().toLowerCase());
 
+  const phoneFor = (inv: Invoice) =>
+    inv.customer_phone?.trim() || customerFor(inv)?.phone || '';
+
+  const emailFor = (inv: Invoice) =>
+    inv.customer_email?.trim() || customerFor(inv)?.email || '';
+
+  // WhatsApp and email only — no sms: links or text-message fallbacks.
   const sendOrCopy = (inv: Invoice, message: string) => {
     const phone = phoneFor(inv);
     if (phone) {
@@ -165,9 +207,21 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
     });
   };
 
+  const sendEmail = (inv: Invoice, serviceLabel: string) => {
+    const email = emailFor(inv);
+    if (email) {
+      window.location.href = emailUrl(email, invoiceEmailSubject(inv), invoiceEmailBody(inv, serviceLabel));
+    }
+  };
+
   const handleWhatsAppInvoice = (inv: Invoice) => {
     const job = jobFor(inv.job_id);
     sendOrCopy(inv, invoiceWhatsAppItemized(inv, job ? serviceDisplayName(job.service_key) : ''));
+  };
+
+  const handleEmailInvoice = (inv: Invoice) => {
+    const job = jobFor(inv.job_id);
+    sendEmail(inv, job ? serviceDisplayName(job.service_key) : '');
   };
 
   // Avoid colliding invoice numbers after deleted invoices (the number column is unique).
@@ -227,13 +281,18 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
                     <MessageCircle className="w-3 h-3" /> {copied === inv.id ? 'Copied!' : 'Request Review'}
                   </button>
                 )}
+                {emailFor(inv) && (
+                  <button onClick={() => handleEmailInvoice(inv)} className="btn-secondary text-xs py-1.5 px-3" title="Open the customer's email app with the invoice details pre-filled">
+                    <Mail className="w-3 h-3" /> Send via Email
+                  </button>
+                )}
               </div>
             </div>
           );
         })}
         {filtered.length === 0 && <div className="card p-8 text-center"><FileText className="w-8 h-8 text-navy-600 mx-auto mb-2" /><p className="text-sm text-navy-300">No invoices in this view.</p></div>}
       </div>
-      {showAdd && <AddInvoiceModal jobs={jobs} nextNumber={nextNumber} onClose={() => setShowAdd(false)} onAdd={async (inv) => { await addInvoice(inv); setShowAdd(false); }} />}      {preview && <InvoicePreviewModal invoice={preview} job={jobFor(preview.job_id)} onClose={() => setPreview(null)} onMarkSent={async () => { await updateInvoiceStatus(preview.id, 'sent'); }} onMarkPaid={async () => { await updateInvoiceStatus(preview.id, 'paid'); }} />}
+      {showAdd && <AddInvoiceModal jobs={jobs} customers={customers} nextNumber={nextNumber} onClose={() => setShowAdd(false)} onAdd={async (inv) => { await addInvoice(inv); setShowAdd(false); }} />}      {preview && <InvoicePreviewModal invoice={preview} job={jobFor(preview.job_id)} phone={phoneFor(preview)} email={emailFor(preview)} onClose={() => setPreview(null)} onMarkSent={async () => { await updateInvoiceStatus(preview.id, 'sent'); }} onMarkPaid={async () => { await updateInvoiceStatus(preview.id, 'paid'); }} />}
     </div>
   );
 }
@@ -242,14 +301,23 @@ function useJobPhotoLogEntries() {
   return useSyncExternalStore(subscribeToJobPhotoLog, getJobPhotoLog);
 }
 
-function InvoicePreviewModal({ invoice, job, onClose, onMarkSent, onMarkPaid }: {
+function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, onMarkPaid }: {
   invoice: Invoice;
   job?: { id: string; service_key: string; status: string; value: number; scheduled_date: string | null };
+  phone: string;
+  email: string;
   onClose: () => void;
   onMarkSent: () => Promise<void>;
   onMarkPaid: () => Promise<void>;
 }) {
   const photoReport: InvoicePhotoReportEntry[] = Array.isArray(invoice.photo_report) ? invoice.photo_report : [];
+  const serviceLabel = job ? serviceDisplayName(job.service_key) : '';
+  const handleEmail = () => {
+    if (email) window.location.href = emailUrl(email, invoiceEmailSubject(invoice), invoiceEmailBody(invoice, serviceLabel));
+  };
+  const handleWhatsApp = () => {
+    if (phone) window.open(whatsappUrl(phone, invoiceWhatsAppItemized(invoice, serviceLabel)), '_blank', 'noopener,noreferrer');
+  };
   return (
     <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-navy-950/80 backdrop-blur-sm p-0 md:p-4" onClick={onClose}>
       <style>{`@media print { body * { visibility: hidden; } .invoice-print-area, .invoice-print-area * { visibility: visible; } .invoice-print-area { position: absolute; left: 0; top: 0; width: 100%; } }`}</style>
@@ -270,25 +338,11 @@ function InvoicePreviewModal({ invoice, job, onClose, onMarkSent, onMarkPaid }: 
             <div className="text-right">
               <p className="text-xs text-navy-400">Billed To</p>
               <p className="text-sm font-semibold text-navy-50">{invoice.customer_name}</p>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-navy-700 divide-y divide-navy-700">
-            <div className="flex items-center justify-between px-4 py-2.5 text-sm">
-              <span className="text-navy-300">{job ? `Service — ${serviceDisplayName(job.service_key)}` : 'Service'}</span>
-              <span className="font-semibold text-navy-100">{formatCurrency(invoice.amount)}</span>
-            </div>
-            <div className="flex items-center justify-between px-4 py-2.5 text-sm">
-              <span className="text-navy-300">Status</span>
-              <InvoiceStatusBadge status={invoice.status} />
-            </div>
-            <div className="flex items-center justify-between px-4 py-2.5 text-sm">
-              <span className="text-navy-300">Sent</span>
-              <span className="text-navy-100">{invoice.sent_at ? formatDate(invoice.sent_at) : '—'}</span>
-            </div>
-            <div className="flex items-center justify-between px-4 py-2.5">
-              <span className="text-sm text-navy-300 font-semibold">Total Due</span>
-              <span className="text-lg font-bold text-gold-400 font-display">{formatCurrency(invoice.amount)}</span>
+              {(invoice.customer_phone?.trim() || invoice.customer_email?.trim()) && (
+                <p className="text-[11px] text-navy-300 mt-0.5">
+                  {[invoice.customer_phone?.trim(), invoice.customer_email?.trim()].filter(Boolean).join(' · ')}
+                </p>
+              )}
             </div>
           </div>
 
@@ -330,6 +384,25 @@ function InvoicePreviewModal({ invoice, job, onClose, onMarkSent, onMarkPaid }: 
             );
           })()}
 
+          <div className="rounded-xl border border-navy-700 divide-y divide-navy-700">
+            <div className="flex items-center justify-between px-4 py-2.5 text-sm">
+              <span className="text-navy-300">{job ? `Service — ${serviceDisplayName(job.service_key)}` : 'Service'}</span>
+              <span className="font-semibold text-navy-100">{formatCurrency(invoice.amount)}</span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5 text-sm">
+              <span className="text-navy-300">Status</span>
+              <InvoiceStatusBadge status={invoice.status} />
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5 text-sm">
+              <span className="text-navy-300">Sent</span>
+              <span className="text-navy-100">{invoice.sent_at ? formatDate(invoice.sent_at) : '—'}</span>
+            </div>
+            <div className="flex items-center justify-between px-4 py-2.5">
+              <span className="text-sm text-navy-300 font-semibold">Total Due</span>
+              <span className="text-lg font-bold text-gold-400 font-display">{formatCurrency(invoice.amount)}</span>
+            </div>
+          </div>
+
           {invoice.invoice_notes?.trim() && (
             <div className="rounded-xl bg-navy-900/60 p-3">
               <p className="text-[10px] font-bold text-navy-400 uppercase tracking-wider mb-1">Notes</p>
@@ -337,7 +410,7 @@ function InvoicePreviewModal({ invoice, job, onClose, onMarkSent, onMarkPaid }: 
             </div>
           )}
 
-          <p className="text-xs text-navy-400 text-center">Payment by e-Transfer to {COMPANY.etransferEmail} · Questions? {COMPANY.email} · {COMPANY.phone}</p>
+          <p className="text-xs text-navy-400 text-center">Payment by Interac e-Transfer to masblingteam1@gmail.com (Auto-Deposit enabled — no security question needed) · Questions? {COMPANY.email} · {COMPANY.phone}</p>
 
           {photoReport.length > 0 && (
             <div className="rounded-xl border border-navy-700 p-4 space-y-3">
@@ -366,9 +439,19 @@ function InvoicePreviewModal({ invoice, job, onClose, onMarkSent, onMarkPaid }: 
           )}
         </div>
 
-        <div className="flex items-center gap-2 print:hidden" onClick={e => e.stopPropagation()}>
+        <div className="flex flex-wrap items-center gap-2 print:hidden" onClick={e => e.stopPropagation()}>
           {invoice.status === 'draft' && <button onClick={onMarkSent} className="btn-secondary flex-1"><Send className="w-4 h-4" /> Mark Sent</button>}
           {(invoice.status === 'sent' || invoice.status === 'overdue') && <button onClick={onMarkPaid} className="btn-primary flex-1"><CheckCircle2 className="w-4 h-4" /> Mark Paid</button>}
+          {phone && (
+            <button onClick={handleWhatsApp} className="btn-secondary flex-1" title="Open WhatsApp with the itemized invoice">
+              <MessageCircle className="w-4 h-4" /> WhatsApp
+            </button>
+          )}
+          {email && (
+            <button onClick={handleEmail} className="btn-secondary flex-1" title="Open the customer's email app with the itemized invoice pre-filled">
+              <Mail className="w-4 h-4" /> Email
+            </button>
+          )}
           <button onClick={() => window.print()} className="btn-secondary flex-1"><Printer className="w-4 h-4" /> Print / PDF</button>
         </div>
       </div>
@@ -376,14 +459,16 @@ function InvoicePreviewModal({ invoice, job, onClose, onMarkSent, onMarkPaid }: 
   );
 }
 
-function AddInvoiceModal({ jobs, nextNumber, onClose, onAdd }: {
-  jobs: { id: string; customer_name: string }[];
+function AddInvoiceModal({ jobs, customers, nextNumber, onClose, onAdd }: {
+  jobs: { id: string; customer_name: string; customer_id: string | null; customer_phone: string }[];
+  customers: { id: string; name: string; phone: string; email: string }[];
   nextNumber: string;
   onClose: () => void;
   onAdd: (inv: Omit<Invoice, 'id' | 'created_at'>) => Promise<void>;
 }) {
   const logPhotos = useJobPhotoLogEntries();
-  const [form, setForm] = useState({ job_id: '', customer_name: '', amount: '' });
+  const [form, setForm] = useState({ job_id: '', customer_name: '', amount: '', customer_phone: '', customer_email: '' });
+  const setField = (patch: Partial<typeof form>) => setForm(f => ({ ...f, ...patch }));
   const [lineItems, setLineItems] = useState<InvoiceLineItem[]>([
     { description: '', qty: 1, unit_price: 0, kind: 'labor' },
   ]);
@@ -402,6 +487,16 @@ function AddInvoiceModal({ jobs, nextNumber, onClose, onAdd }: {
   const availableMedia = form.customer_name.trim()
     ? logPhotos.filter(p => captionMatchesCustomer(p.caption, form.customer_name, ''))
     : logPhotos;
+
+  // Auto-fill phone/email from the linked job's customer (or a name match),
+  // but never overwrite values the user typed manually.
+  const applyCustomerDefaults = (customerName: string) => {
+    const match = customers.find(c => c.name.trim().toLowerCase() === customerName.trim().toLowerCase());
+    setField({
+      customer_phone: form.customer_phone.trim() || match?.phone || '',
+      customer_email: form.customer_email.trim() || match?.email || '',
+    });
+  };
 
   const toggleReportItem = (p: (typeof logPhotos)[number]) => {
     setReportItems(prev => {
@@ -436,6 +531,8 @@ function AddInvoiceModal({ jobs, nextNumber, onClose, onAdd }: {
         line_items: useLineItems ? validLines : null,
         hst_applied: useLineItems ? addHst : false,
         invoice_notes: notes.trim() || null,
+        customer_phone: form.customer_phone.trim() || null,
+        customer_email: form.customer_email.trim() || null,
       });
     } catch (err) {
       console.error('Add invoice failed:', err);
@@ -454,12 +551,14 @@ function AddInvoiceModal({ jobs, nextNumber, onClose, onAdd }: {
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
             <label className="label">Link to Job (optional)</label>
-            <select className="input" value={form.job_id} onChange={e => { const job = jobs.find(j => j.id === e.target.value); setForm(f => ({ ...f, job_id: e.target.value, customer_name: job?.customer_name || f.customer_name })); }}>
+            <select className="input" value={form.job_id} onChange={e => { const job = jobs.find(j => j.id === e.target.value); const name = job?.customer_name || form.customer_name; setField({ job_id: e.target.value, customer_name: name }); if (name) applyCustomerDefaults(name); }}>
               <option value="">No linked job</option>
               {jobs.map(j => <option key={j.id} value={j.id}>{j.customer_name}</option>)}
             </select>
           </div>
-          <div><label className="label">Customer Name *</label><input className="input" value={form.customer_name} onChange={e => setForm(f => ({ ...f, customer_name: e.target.value }))} placeholder="John Smith" /></div>
+          <div><label className="label">Customer Name *</label><input className="input" value={form.customer_name} onChange={e => { setField({ customer_name: e.target.value }); if (e.target.value.trim().length > 2) applyCustomerDefaults(e.target.value); }} placeholder="John Smith" /></div>
+          <div><label className="label">Customer Phone (WhatsApp)</label><input className="input" type="tel" value={form.customer_phone} onChange={e => setField({ customer_phone: e.target.value })} placeholder="416 555 0123" /></div>
+          <div><label className="label">Customer Email</label><input className="input" type="email" value={form.customer_email} onChange={e => setField({ customer_email: e.target.value })} placeholder="john@example.com" /></div>
           <div><label className="label">Amount ($) *{useLineItems ? ' — auto-calculated from line items' : ''}</label><input className="input" type="number" value={useLineItems ? String(grandTotal) : form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} disabled={useLineItems} placeholder="1500" /></div>
 
           <div className="rounded-xl border border-navy-700 p-3 space-y-2">

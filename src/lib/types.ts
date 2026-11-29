@@ -83,6 +83,8 @@ export interface Invoice {
   line_items?: InvoiceLineItem[] | null;
   hst_applied?: boolean;
   invoice_notes?: string | null;
+  customer_phone?: string | null;
+  customer_email?: string | null;
   created_at: string;
 }
 

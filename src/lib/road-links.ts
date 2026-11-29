@@ -27,6 +27,10 @@ export function whatsappUrl(phone: string, message: string): string {
   return `https://wa.me/${cleanPhone(phone)}?text=${encodeURIComponent(message)}`;
 }
 
+export function emailUrl(email: string, subject: string, body: string): string {
+  return `mailto:${email.trim()}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 export function invoiceWhatsAppMessage(customerName: string, invoiceNumber: string, serviceLabel: string, amount: string): string {
   const servicePart = serviceLabel ? ` for ${serviceLabel}` : '';
   return `Hi ${firstName(customerName)}, here is your invoice ${invoiceNumber}${servicePart} from Masbling Astar Services. Total: ${amount}. Please send an Interac e-Transfer to ${INVOICE_ETRANSFER_EMAIL} (Auto-Deposit enabled — no security question needed). Thank you for your business! #MasblingAstarServices`;
