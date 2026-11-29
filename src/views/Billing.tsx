@@ -5,6 +5,7 @@ import {
   Copy, Check, Building2, ExternalLink, ShoppingBag, Printer, MessageCircle,
 } from 'lucide-react';
 import { useData } from '@/lib/data';
+import { Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { formatCurrency, formatDate, formatShortDate, serviceDisplayName } from '@/lib/format';
 import { INVOICE_STATUSES, COMPANY } from '@/lib/constants';
@@ -202,11 +203,14 @@ export default function Billing() {
 }
 
 function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
-  const { jobs, customers, updateInvoiceStatus, addInvoice } = useData();
+  const { jobs, customers, updateInvoiceStatus, addInvoice, deleteInvoice } = useData();
   const [showAdd, setShowAdd] = useState(false);
   const [preview, setPreview] = useState<Invoice | null>(null);
   const [filter, setFilter] = useState<InvoiceStatus | 'all'>('all');
   const [copied, setCopied] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Invoice | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const filtered = invoices.filter(i => filter === 'all' || i.status === filter);
   const jobFor = (jobId: string | null) => jobs.find(j => j.id === jobId);
 
@@ -247,6 +251,21 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
   const handleEmailInvoice = (inv: Invoice) => {
     const job = jobFor(inv.job_id);
     sendEmail(inv, job ? serviceDisplayName(job.service_key) : '');
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteInvoice(pendingDelete.id);
+      setPendingDelete(null);
+      setPreview(p => (p?.id === pendingDelete.id ? null : p));
+    } catch (err) {
+      console.error('Delete invoice failed:', err);
+      const msg = err instanceof Error && err.message ? err.message : '';
+      setDeleteError(msg ? `Could not delete the invoice: ${msg}` : 'Could not delete the invoice. Please try again.');
+    } finally { setDeleting(false); }
   };
 
   // Avoid colliding invoice numbers after deleted invoices (the number column is unique).
@@ -311,13 +330,39 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
                     <Mail className="w-3 h-3" /> Send via Email
                   </button>
                 )}
+                <button
+                  onClick={() => { setDeleteError(null); setPendingDelete(inv); }}
+                  className="btn-ghost text-xs py-1.5 px-2 text-error-400 hover:text-error-300"
+                  title={`Delete invoice ${inv.number}`}
+                  aria-label={`Delete invoice ${inv.number}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
           );
         })}
         {filtered.length === 0 && <div className="card p-8 text-center"><FileText className="w-8 h-8 text-navy-600 mx-auto mb-2" /><p className="text-sm text-navy-300">No invoices in this view.</p></div>}
       </div>
-      {showAdd && <AddInvoiceModal jobs={jobs} customers={customers} nextNumber={nextNumber} onClose={() => setShowAdd(false)} onAdd={async (inv) => { await addInvoice(inv); setShowAdd(false); }} />}      {preview && <InvoicePreviewModal invoice={preview} job={jobFor(preview.job_id)} phone={phoneFor(preview)} email={emailFor(preview)} onClose={() => setPreview(null)} onMarkSent={async () => { await updateInvoiceStatus(preview.id, 'sent'); }} onMarkPaid={async () => { await updateInvoiceStatus(preview.id, 'paid'); }} />}
+      {showAdd && <AddInvoiceModal jobs={jobs} customers={customers} nextNumber={nextNumber} onClose={() => setShowAdd(false)} onAdd={async (inv) => { await addInvoice(inv); setShowAdd(false); }} />}      {preview && <InvoicePreviewModal invoice={preview} job={jobFor(preview.job_id)} phone={phoneFor(preview)} email={emailFor(preview)} onClose={() => setPreview(null)} onMarkSent={async () => { await updateInvoiceStatus(preview.id, 'sent'); }} onMarkPaid={async () => { await updateInvoiceStatus(preview.id, 'paid'); }} onDelete={() => { setDeleteError(null); setPendingDelete(preview); }} />}
+      {pendingDelete && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-navy-950/80 backdrop-blur-sm p-4" onClick={() => !deleting && setPendingDelete(null)}>
+          <div className="card w-full max-w-sm p-5 space-y-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start gap-3">
+              <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-error-900/50 border border-error-700/40 shrink-0"><Trash2 className="w-5 h-5 text-error-400" /></div>
+              <div>
+                <h3 className="text-sm font-bold text-navy-50">Delete invoice {pendingDelete.number}?</h3>
+                <p className="text-xs text-navy-300 mt-1">This cannot be undone.</p>
+              </div>
+            </div>
+            {deleteError && <p className="text-xs text-error-400">{deleteError}</p>}
+            <div className="flex items-center gap-2">
+              <button onClick={() => setPendingDelete(null)} disabled={deleting} className="btn-secondary flex-1">Cancel</button>
+              <button onClick={confirmDelete} disabled={deleting} className="btn-primary flex-1 bg-error-600 hover:bg-error-700">{deleting ? 'Deleting...' : 'Delete'}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -326,7 +371,7 @@ function useJobPhotoLogEntries() {
   return useSyncExternalStore(subscribeToJobPhotoLog, getJobPhotoLog);
 }
 
-function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, onMarkPaid }: {
+function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, onMarkPaid, onDelete }: {
   invoice: Invoice;
   job?: { id: string; service_key: string; status: string; value: number; scheduled_date: string | null };
   phone: string;
@@ -334,6 +379,7 @@ function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, 
   onClose: () => void;
   onMarkSent: () => Promise<void>;
   onMarkPaid: () => Promise<void>;
+  onDelete: () => void;
 }) {
   const photoReport: InvoicePhotoReportEntry[] = Array.isArray(invoice.photo_report) ? invoice.photo_report : [];
   const serviceLabel = job ? serviceDisplayName(job.service_key) : '';
@@ -486,6 +532,14 @@ function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, 
             </button>
           )}
           <button onClick={() => window.print()} className="btn-secondary flex-1"><Printer className="w-4 h-4" /> Print / PDF</button>
+          <button
+            onClick={onDelete}
+            className="btn-ghost p-2.5 text-error-400 hover:text-error-300 shrink-0"
+            title={`Delete invoice ${invoice.number}`}
+            aria-label={`Delete invoice ${invoice.number}`}
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </div>

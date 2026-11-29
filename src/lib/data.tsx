@@ -34,6 +34,7 @@ interface DataContextValue {
   updateJob: (jobId: string, updates: Partial<Job>) => Promise<void>;
   updateInvoiceStatus: (invoiceId: string, status: InvoiceStatus) => Promise<void>;
   addInvoice: (inv: Omit<Invoice, 'id' | 'created_at'>) => Promise<void>;
+  deleteInvoice: (invoiceId: string) => Promise<void>;
   toggleChecklist: (checklistId: string, completed: boolean) => Promise<void>;
   addSchedule: (schedule: Omit<Schedule, 'id' | 'created_at'>) => Promise<void>;
   updateSchedule: (scheduleId: string, updates: Partial<Schedule>) => Promise<void>;
@@ -234,6 +235,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (data) setInvoices(prev => [data, ...prev]);
   }, []);
 
+  const deleteInvoice = useCallback(async (invoiceId: string) => {
+    setInvoices(prev => prev.filter(i => i.id !== invoiceId));
+    const { error } = await supabase.from('invoices').delete().eq('id', invoiceId);
+    if (error) { await refresh(); throw error; }
+  }, [refresh]);
+
   const toggleChecklist = useCallback(async (checklistId: string, completed: boolean) => {
     setChecklists(prev => prev.map(c => c.id === checklistId ? { ...c, completed } : c));
     const { error } = await supabase.from('checklists').update({ completed }).eq('id', checklistId);
@@ -431,7 +438,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       deletionRequests,
       loading, error, refresh,
       updateJobStatus, addJob, updateJob,
-      updateInvoiceStatus, addInvoice,
+      updateInvoiceStatus, addInvoice, deleteInvoice,
       toggleChecklist,
       addSchedule, updateSchedule,
       addCampaign, updateCampaign,
