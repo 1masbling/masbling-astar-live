@@ -85,6 +85,10 @@ export interface Invoice {
   invoice_notes?: string | null;
   customer_phone?: string | null;
   customer_email?: string | null;
+  include_hst?: boolean;
+  subtotal?: number | null;
+  hst_amount?: number | null;
+  notes?: string | null;
   created_at: string;
 }
 

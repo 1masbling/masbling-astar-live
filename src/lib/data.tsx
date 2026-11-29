@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useEffect, useCallback, type React
 import { supabase } from './supabase';
 import { requestPasswordReset } from './password-reset';
 import type {
-  Job, Invoice, Checklist, Schedule, Campaign, CsrTicket, JobPhoto, Service,
+  Job, Invoice, Checklist, Schedule, Campaign, CsrTicket, JobPhoto, Service, InvoiceLineItem,
   Customer, Technician, Estimate, EstimateLineItem, TimeEntry, ReviewRequest, Notification, Payment,
   DataDeletionRequest, DeletionRequestStatus,
   JobStatus, InvoiceStatus, TicketStatus,
@@ -34,6 +34,7 @@ interface DataContextValue {
   updateJob: (jobId: string, updates: Partial<Job>) => Promise<void>;
   updateInvoiceStatus: (invoiceId: string, status: InvoiceStatus) => Promise<void>;
   addInvoice: (inv: Omit<Invoice, 'id' | 'created_at'>) => Promise<void>;
+  updateInvoice: (invoiceId: string, updates: Partial<Invoice>) => Promise<void>;
   deleteInvoice: (invoiceId: string) => Promise<void>;
   toggleChecklist: (checklistId: string, completed: boolean) => Promise<void>;
   addSchedule: (schedule: Omit<Schedule, 'id' | 'created_at'>) => Promise<void>;
@@ -64,6 +65,23 @@ interface DataContextValue {
 }
 
 const DataContext = createContext<DataContextValue | null>(null);
+
+// Supabase may return jsonb columns as a JSON string depending on the driver
+// path — parse defensively so line_items is always an array in the UI.
+function normalizeInvoice(raw: Invoice): Invoice {
+  let items: InvoiceLineItem[] | null = null;
+  const rawItems = (raw as { line_items?: unknown }).line_items;
+  if (typeof rawItems === 'string') {
+    try {
+      const parsed = JSON.parse(rawItems);
+      items = Array.isArray(parsed) ? parsed : null;
+    } catch { items = null; }
+  } else if (Array.isArray(rawItems)) {
+    items = rawItems;
+  }
+  const notes = typeof raw.invoice_notes === 'string' ? raw.invoice_notes : ((raw as { notes?: unknown }).notes as string | undefined) ?? null;
+  return { ...raw, line_items: items, invoice_notes: notes };
+}
 
 export function useData() {
   const ctx = useContext(DataContext);
@@ -126,7 +144,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setCustomers(cust.data || []);
     setTechnicians(tech.data || []);
     setJobs(job.data || []);
-    setInvoices(inv.data || []);
+    setInvoices((inv.data || []).map(normalizeInvoice));
     setChecklists(chk.data || []);
     setSchedules(sch.data || []);
     setCampaigns(cam.data || []);
@@ -207,7 +225,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
       photo_report: inv.photo_report ?? null,
       line_items: inv.line_items ?? [],
       hst_applied: inv.hst_applied ?? false,
+      include_hst: inv.hst_applied ?? false,
       invoice_notes: inv.invoice_notes ?? null,
+      notes: inv.invoice_notes ?? '',
+      subtotal: inv.subtotal ?? inv.amount,
+      hst_amount: inv.hst_amount ?? 0,
+      customer_phone: inv.customer_phone ?? '',
+      customer_email: inv.customer_email ?? '',
     };
 
     const runInsert = async (number: string, includeExtras: boolean) => {
@@ -232,8 +256,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
 
     if (error) throw error;
-    if (data) setInvoices(prev => [data, ...prev]);
+    if (data) setInvoices(prev => [normalizeInvoice(data), ...prev]);
   }, []);
+
+  const updateInvoice = useCallback(async (invoiceId: string, updates: Partial<Invoice>) => {
+    setInvoices(prev => prev.map(i => i.id === invoiceId ? { ...i, ...updates } as Invoice : i));
+    const { error } = await supabase.from('invoices').update(updates).eq('id', invoiceId);
+    if (error) { await refresh(); throw error; }
+  }, [refresh]);
 
   const deleteInvoice = useCallback(async (invoiceId: string) => {
     setInvoices(prev => prev.filter(i => i.id !== invoiceId));
@@ -438,7 +468,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       deletionRequests,
       loading, error, refresh,
       updateJobStatus, addJob, updateJob,
-      updateInvoiceStatus, addInvoice, deleteInvoice,
+      updateInvoiceStatus, addInvoice, updateInvoice, deleteInvoice,
       toggleChecklist,
       addSchedule, updateSchedule,
       addCampaign, updateCampaign,

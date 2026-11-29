@@ -203,9 +203,10 @@ export default function Billing() {
 }
 
 function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
-  const { jobs, customers, updateInvoiceStatus, addInvoice, deleteInvoice } = useData();
+  const { jobs, customers, updateInvoiceStatus, addInvoice, updateInvoice, deleteInvoice } = useData();
   const [showAdd, setShowAdd] = useState(false);
   const [preview, setPreview] = useState<Invoice | null>(null);
+  const [editing, setEditing] = useState<Invoice | null>(null);
   const [filter, setFilter] = useState<InvoiceStatus | 'all'>('all');
   const [copied, setCopied] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Invoice | null>(null);
@@ -314,12 +315,16 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
               </div>
               <div className="flex items-center gap-2 mt-2 pt-2 border-t border-navy-700" onClick={e => e.stopPropagation()}>
                 {inv.status === 'draft' && <button onClick={() => updateInvoiceStatus(inv.id, 'sent')} className="btn-secondary text-xs py-1.5 px-3"><Send className="w-3 h-3" /> Mark Sent</button>}
-                {(inv.status === 'sent' || inv.status === 'overdue') && <button onClick={() => updateInvoiceStatus(inv.id, 'paid')} className="btn-primary text-xs py-1.5 px-3"><CheckCircle2 className="w-3 h-3" /> Mark Paid</button>}
                 {(inv.status === 'draft' || inv.status === 'sent' || inv.status === 'overdue') && (
-                  <button onClick={() => handleWhatsAppInvoice(inv)} className="btn-secondary text-xs py-1.5 px-3" title={phoneFor(inv) ? 'Open WhatsApp with the itemized invoice' : 'No phone on file — copies the message to your clipboard'}>
-                    <MessageCircle className="w-3 h-3" /> {copied === inv.id ? 'Copied!' : 'Send via WhatsApp'}
-                  </button>
+                  <button onClick={() => updateInvoiceStatus(inv.id, 'paid')} className="btn-primary text-xs py-1.5 px-3"><CheckCircle2 className="w-3 h-3" /> Mark Paid</button>
                 )}
+                <button
+                  onClick={() => handleWhatsAppInvoice(inv)}
+                  className="btn-secondary text-xs py-1.5 px-3"
+                  title={phoneFor(inv) ? 'Open WhatsApp with the itemized invoice' : 'Copies the itemized message and opens WhatsApp — add the recipient there'}
+                >
+                  <MessageCircle className="w-3 h-3" /> {copied === inv.id ? 'Copied!' : 'Send Invoice via WhatsApp'}
+                </button>
                 {inv.status === 'paid' && (
                   <button onClick={() => handleReviewRequest(inv)} className="btn-secondary text-xs py-1.5 px-3" title={phoneFor(inv) ? 'Open WhatsApp with a review request' : 'No phone on file — copies the message to your clipboard'}>
                     <MessageCircle className="w-3 h-3" /> {copied === inv.id ? 'Copied!' : 'Request Review'}
@@ -344,7 +349,8 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
         })}
         {filtered.length === 0 && <div className="card p-8 text-center"><FileText className="w-8 h-8 text-navy-600 mx-auto mb-2" /><p className="text-sm text-navy-300">No invoices in this view.</p></div>}
       </div>
-      {showAdd && <AddInvoiceModal jobs={jobs} customers={customers} nextNumber={nextNumber} onClose={() => setShowAdd(false)} onAdd={async (inv) => { await addInvoice(inv); setShowAdd(false); }} />}      {preview && <InvoicePreviewModal invoice={preview} job={jobFor(preview.job_id)} phone={phoneFor(preview)} email={emailFor(preview)} onClose={() => setPreview(null)} onMarkSent={async () => { await updateInvoiceStatus(preview.id, 'sent'); }} onMarkPaid={async () => { await updateInvoiceStatus(preview.id, 'paid'); }} onDelete={() => { setDeleteError(null); setPendingDelete(preview); }} />}
+      {showAdd && <AddInvoiceModal jobs={jobs} customers={customers} nextNumber={nextNumber} onClose={() => setShowAdd(false)} onAdd={async (inv) => { await addInvoice(inv); setShowAdd(false); }} />}      {preview && <InvoicePreviewModal invoice={preview} job={jobFor(preview.job_id)} phone={phoneFor(preview)} email={emailFor(preview)} onClose={() => setPreview(null)} onMarkSent={async () => { await updateInvoiceStatus(preview.id, 'sent'); }} onMarkPaid={async () => { await updateInvoiceStatus(preview.id, 'paid'); }} onEdit={() => setEditing(preview)} onDelete={() => { setDeleteError(null); setPendingDelete(preview); }} />}
+      {editing && <EditInvoiceModal invoice={editing} onClose={() => setEditing(null)} onSave={async (id, updates) => { await updateInvoice(id, updates); setEditing(null); }} />}
       {pendingDelete && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-navy-950/80 backdrop-blur-sm p-4" onClick={() => !deleting && setPendingDelete(null)}>
           <div className="card w-full max-w-sm p-5 space-y-4" onClick={e => e.stopPropagation()}>
@@ -371,7 +377,7 @@ function useJobPhotoLogEntries() {
   return useSyncExternalStore(subscribeToJobPhotoLog, getJobPhotoLog);
 }
 
-function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, onMarkPaid, onDelete }: {
+function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, onMarkPaid, onEdit, onDelete }: {
   invoice: Invoice;
   job?: { id: string; service_key: string; status: string; value: number; scheduled_date: string | null };
   phone: string;
@@ -379,6 +385,7 @@ function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, 
   onClose: () => void;
   onMarkSent: () => Promise<void>;
   onMarkPaid: () => Promise<void>;
+  onEdit: () => void;
   onDelete: () => void;
 }) {
   const photoReport: InvoicePhotoReportEntry[] = Array.isArray(invoice.photo_report) ? invoice.photo_report : [];
@@ -399,7 +406,12 @@ function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, 
       <div className="card w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-b-none md:rounded-2xl p-5 space-y-4 animate-slide-up" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between print:hidden">
           <h3 className="text-base font-bold text-navy-50">Invoice Preview</h3>
-          <button onClick={onClose} className="btn-ghost p-1.5"><X className="w-4 h-4" /></button>
+          <div className="flex items-center gap-1">
+            <button onClick={onEdit} className="btn-secondary text-xs py-1.5 px-3" title="Edit line items, phone, email, HST, and notes">
+              Edit Breakdown / Details
+            </button>
+            <button onClick={onClose} className="btn-ghost p-1.5"><X className="w-4 h-4" /></button>
+          </div>
         </div>
 
         <div className="invoice-print-area space-y-4">
@@ -541,6 +553,135 @@ function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, 
             <Trash2 className="w-4 h-4" />
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function EditInvoiceModal({ invoice, onClose, onSave }: {
+  invoice: Invoice;
+  onClose: () => void;
+  onSave: (invoiceId: string, updates: Partial<Invoice>) => Promise<void>;
+}) {
+  const [customerName, setCustomerName] = useState(invoice.customer_name);
+  const [customerPhone, setCustomerPhone] = useState(invoice.customer_phone?.trim() || '');
+  const [customerEmail, setCustomerEmail] = useState(invoice.customer_email?.trim() || '');
+  const [lineItems, setLineItems] = useState<InvoiceLineItem[]>(
+    (Array.isArray(invoice.line_items) && invoice.line_items.length > 0
+      ? invoice.line_items
+      : [{ description: '', qty: 1, unit_price: 0, kind: 'labor' as const }]),
+  );
+  const [addHst, setAddHst] = useState(invoice.hst_applied ?? false);
+  const [notes, setNotes] = useState(invoice.invoice_notes?.trim() || '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const validLines = lineItems.filter(li => li.description.trim() && li.qty > 0 && li.unit_price > 0);
+  const itemsSubtotal = Math.round(validLines.reduce((s, li) => s + li.qty * li.unit_price, 0) * 100) / 100;
+  const hstAmount = addHst ? Math.round(itemsSubtotal * HST_RATE * 100) / 100 : 0;
+  const grandTotal = Math.round((itemsSubtotal + hstAmount) * 100) / 100;
+  const useLineItems = validLines.length > 0;
+
+  const setLine = (idx: number, patch: Partial<InvoiceLineItem>) =>
+    setLineItems(prev => prev.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customerName.trim()) { setError('Customer name is required'); return; }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(invoice.id, {
+        customer_name: customerName.trim(),
+        customer_phone: customerPhone.trim(),
+        customer_email: customerEmail.trim(),
+        amount: useLineItems ? grandTotal : invoice.amount,
+        line_items: useLineItems ? validLines : [],
+        hst_applied: useLineItems ? addHst : false,
+        include_hst: useLineItems ? addHst : false,
+        invoice_notes: notes.trim() || null,
+        notes: notes.trim(),
+        subtotal: useLineItems ? itemsSubtotal : invoice.amount,
+        hst_amount: useLineItems ? hstAmount : 0,
+      });
+    } catch (err) {
+      console.error('Update invoice failed:', err);
+      const msg = err instanceof Error && err.message ? err.message : '';
+      setError(msg ? `Could not save the invoice: ${msg}` : 'Could not save the invoice. Please try again.');
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-navy-950/80 backdrop-blur-sm p-0 md:p-4" onClick={onClose}>
+      <div className="card w-full max-w-md max-h-[92vh] overflow-y-auto rounded-b-none md:rounded-2xl p-5" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <div><h3 className="text-base font-bold text-navy-50">Edit Breakdown / Details</h3><p className="text-xs text-navy-300 mt-0.5">{invoice.number}</p></div>
+          <button onClick={onClose} className="btn-ghost p-1.5"><X className="w-4 h-4" /></button>
+        </div>
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div><label className="label">Customer Name *</label><input className="input" value={customerName} onChange={e => setCustomerName(e.target.value)} /></div>
+          <div><label className="label">Customer Phone (WhatsApp)</label><input className="input" type="tel" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} placeholder="416 555 0123" /></div>
+          <div><label className="label">Customer Email</label><input className="input" type="email" value={customerEmail} onChange={e => setCustomerEmail(e.target.value)} placeholder="john@example.com" /></div>
+
+          <div className="rounded-xl border border-navy-700 p-3 space-y-2">
+            <p className="label mb-0">Line Items (Labor & Materials)</p>
+            {lineItems.map((li, idx) => (
+              <div key={idx} className="rounded-lg bg-navy-900/60 p-2 space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className={`inline-block rounded px-1.5 py-0.5 text-[9px] font-bold uppercase shrink-0 ${li.kind === 'material' ? 'bg-teal-900/60 text-teal-300' : 'bg-gold-900/50 text-gold-300'}`}>{li.kind === 'material' ? 'Material' : 'Labor'}</span>
+                  <input
+                    className="input text-xs py-1 flex-1"
+                    value={li.description}
+                    onChange={e => setLine(idx, { description: e.target.value })}
+                    placeholder='e.g. "Christmas Lights Installation Labor (7 Trees)"'
+                  />
+                  {lineItems.length > 1 && (
+                    <button type="button" onClick={() => setLineItems(prev => prev.filter((_, i) => i !== idx))} className="btn-ghost p-1 text-navy-400 hover:text-error-400 shrink-0" aria-label="Remove line">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div>
+                    <label className="text-[9px] text-navy-400 uppercase">Qty</label>
+                    <input className="input text-xs py-1" type="number" min={1} value={li.qty || ''} onChange={e => setLine(idx, { qty: Math.max(0, parseInt(e.target.value) || 0) })} />
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-navy-400 uppercase">Unit $</label>
+                    <input className="input text-xs py-1" type="number" min={0} step="0.01" value={li.unit_price || ''} onChange={e => setLine(idx, { unit_price: Math.max(0, parseFloat(e.target.value) || 0) })} />
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-navy-400 uppercase">Total</label>
+                    <div className="input text-xs py-1 text-right font-semibold text-gold-300">{formatCurrency(li.qty * li.unit_price)}</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setLineItems(prev => [...prev, { description: '', qty: 1, unit_price: 0, kind: 'labor' }])} className="btn-secondary justify-center text-xs py-1.5"><Plus className="w-3.5 h-3.5" /> Add Labor Line</button>
+              <button type="button" onClick={() => setLineItems(prev => [...prev, { description: '', qty: 1, unit_price: 0, kind: 'material' }])} className="btn-secondary justify-center text-xs py-1.5"><Plus className="w-3.5 h-3.5" /> Add Material Line</button>
+            </div>
+            {useLineItems && (
+              <div className="rounded-lg bg-navy-900/80 divide-y divide-navy-700 text-xs">
+                <div className="flex items-center justify-between px-2 py-1.5"><span className="text-navy-300">Subtotal</span><span className="font-semibold text-navy-100">{formatCurrency(itemsSubtotal)}</span></div>
+                <div className="flex items-center justify-between px-2 py-1.5"><span className="text-navy-300">HST (13%){!addHst ? ' — $0 for cash' : ''}</span><span className="font-semibold text-navy-100">{formatCurrency(hstAmount)}</span></div>
+                <div className="flex items-center justify-between px-2 py-1.5"><span className="text-navy-200 font-semibold">Grand Total</span><span className="font-bold text-gold-400">{formatCurrency(grandTotal)}</span></div>
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-xs text-navy-200 cursor-pointer">
+              <input type="checkbox" checked={addHst} onChange={e => setAddHst(e.target.checked)} className="w-4 h-4 accent-gold-400" />
+              Add 13% HST (unchecked = $0 HST for cash payment)
+            </label>
+          </div>
+
+          <div>
+            <label className="label">Invoice Notes (optional)</label>
+            <textarea className="input min-h-[60px]" value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. Work completed Nov 29 — warranty 1 year on materials" />
+          </div>
+
+          {error && <p className="text-xs text-error-400">{error}</p>}
+          <div className="flex items-center gap-2 pt-1"><button type="button" onClick={onClose} className="btn-secondary flex-1">Cancel</button><button type="submit" disabled={saving} className="btn-primary flex-1">{saving ? 'Saving...' : 'Save Changes'}</button></div>
+        </form>
       </div>
     </div>
   );
