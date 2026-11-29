@@ -13,6 +13,46 @@ import { exportInvoicesCsv } from '@/lib/export';
 import { getJobPhotoLog, subscribeToJobPhotoLog } from '@/lib/job-photo-log';
 import { captionMatchesCustomer, draftToReportItems, type PhotoReportDraftItem } from '@/lib/photo-report';
 import { invoiceWhatsAppMessage, reviewRequestMessage, whatsappUrl } from '@/lib/road-links';
+import type { InvoiceLineItem } from '@/lib/types';
+
+const HST_RATE = 0.13;
+
+function invoiceLineTotal(li: InvoiceLineItem): number {
+  return Math.round(li.qty * li.unit_price * 100) / 100;
+}
+
+function invoiceTotals(inv: Pick<Invoice, 'amount' | 'line_items' | 'hst_applied'>): { subtotal: number; hst: number; grand: number } {
+  const items = Array.isArray(inv.line_items) ? inv.line_items : [];
+  const subtotal = items.length > 0
+    ? Math.round(items.reduce((s, li) => s + invoiceLineTotal(li), 0) * 100) / 100
+    : inv.amount;
+  const hst = inv.hst_applied ? Math.round(subtotal * HST_RATE * 100) / 100 : 0;
+  return { subtotal, hst, grand: Math.round((subtotal + hst) * 100) / 100 };
+}
+
+function invoiceWhatsAppItemized(inv: Invoice, serviceLabel: string): string {
+  const items = Array.isArray(inv.line_items) ? inv.line_items : [];
+  const { subtotal, hst, grand } = invoiceTotals(inv);
+  if (items.length === 0) {
+    return invoiceWhatsAppMessage(inv.customer_name, inv.number, serviceLabel, formatCurrency(inv.amount));
+  }
+  const lines = items.map(li =>
+    `- [${li.kind === 'material' ? 'Material' : 'Labor'}] ${li.description} — ${li.qty} x ${li.unit_price.toFixed(2)} = ${invoiceLineTotal(li).toFixed(2)}`,
+  );
+  const hstLabel = inv.hst_applied ? `HST (13%): ${hst.toFixed(2)}` : 'HST: $0.00 (cash)';
+  return [
+    `Hi ${inv.customer_name.trim().split(/\s+/)[0] || 'there'}, here is your itemized invoice ${inv.number} from Masbling Astar Services:`,
+    '',
+    ...lines,
+    '',
+    `Subtotal: ${subtotal.toFixed(2)}`,
+    hstLabel,
+    `Grand Total: ${grand.toFixed(2)}`,
+    '',
+    inv.invoice_notes?.trim() ? `Notes: ${inv.invoice_notes.trim()}` : '',
+    'Please send an Interac e-Transfer to masblingteam1@gmail.com (Auto-Deposit enabled — no security question needed). Thank you for your business! #MasblingAstarServices',
+  ].filter(Boolean).join('\n');
+}
 import { LOGO_SRC } from '@/lib/watermark';
 import type { Invoice, InvoiceStatus, Payment, PaymentMethod, InvoicePhotoReportEntry } from '@/lib/types';
 
@@ -127,7 +167,7 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
 
   const handleWhatsAppInvoice = (inv: Invoice) => {
     const job = jobFor(inv.job_id);
-    sendOrCopy(inv, invoiceWhatsAppMessage(inv.customer_name, inv.number, job ? serviceDisplayName(job.service_key) : '', formatCurrency(inv.amount)));
+    sendOrCopy(inv, invoiceWhatsAppItemized(inv, job ? serviceDisplayName(job.service_key) : ''));
   };
 
   const handleReviewRequest = (inv: Invoice) => {
@@ -248,6 +288,51 @@ function InvoicePreviewModal({ invoice, job, onClose, onMarkSent, onMarkPaid }: 
             </div>
           </div>
 
+          {(() => {
+            const items = Array.isArray(invoice.line_items) ? invoice.line_items : [];
+            if (items.length === 0) return null;
+            const { subtotal, hst, grand } = invoiceTotals(invoice);
+            return (
+              <div className="rounded-xl border border-navy-700 overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-navy-900/80 text-navy-300">
+                      <th className="text-left px-3 py-2 font-semibold">Description</th>
+                      <th className="text-right px-2 py-2 font-semibold">Qty</th>
+                      <th className="text-right px-2 py-2 font-semibold">Unit</th>
+                      <th className="text-right px-3 py-2 font-semibold">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-navy-700">
+                    {items.map((li, i) => (
+                      <tr key={i} className="text-navy-100">
+                        <td className="px-3 py-2">
+                          <span className={`inline-block rounded px-1.5 py-0.5 text-[9px] font-bold uppercase mr-1.5 ${li.kind === 'material' ? 'bg-teal-900/60 text-teal-300' : 'bg-gold-900/50 text-gold-300'}`}>{li.kind === 'material' ? 'Material' : 'Labor'}</span>
+                          {li.description}
+                        </td>
+                        <td className="text-right px-2 py-2">{li.qty}</td>
+                        <td className="text-right px-2 py-2">{formatCurrency(li.unit_price)}</td>
+                        <td className="text-right px-3 py-2 font-semibold">{formatCurrency(invoiceLineTotal(li))}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="bg-navy-900/60">
+                    <tr className="text-navy-200"><td colSpan={3} className="px-3 py-1.5 text-right">Subtotal</td><td className="px-3 py-1.5 text-right font-semibold">{formatCurrency(subtotal)}</td></tr>
+                    <tr className="text-navy-200"><td colSpan={3} className="px-3 py-1.5 text-right">HST (13%){!invoice.hst_applied ? ' — $0 for cash' : ''}</td><td className="px-3 py-1.5 text-right font-semibold">{formatCurrency(hst)}</td></tr>
+                    <tr><td colSpan={3} className="px-3 py-2 text-right font-bold text-navy-100">Grand Total</td><td className="px-3 py-2 text-right text-base font-bold text-gold-400 font-display">{formatCurrency(grand)}</td></tr>
+                  </tfoot>
+                </table>
+              </div>
+            );
+          })()}
+
+          {invoice.invoice_notes?.trim() && (
+            <div className="rounded-xl bg-navy-900/60 p-3">
+              <p className="text-[10px] font-bold text-navy-400 uppercase tracking-wider mb-1">Notes</p>
+              <p className="text-xs text-navy-200 whitespace-pre-wrap">{invoice.invoice_notes.trim()}</p>
+            </div>
+          )}
+
           <p className="text-xs text-navy-400 text-center">Payment by e-Transfer to {COMPANY.etransferEmail} · Questions? {COMPANY.email} · {COMPANY.phone}</p>
 
           {photoReport.length > 0 && (
@@ -295,9 +380,20 @@ function AddInvoiceModal({ jobs, nextNumber, onClose, onAdd }: {
 }) {
   const logPhotos = useJobPhotoLogEntries();
   const [form, setForm] = useState({ job_id: '', customer_name: '', amount: '' });
+  const [lineItems, setLineItems] = useState<InvoiceLineItem[]>([
+    { description: '', qty: 1, unit_price: 0, kind: 'labor' },
+  ]);
+  const [addHst, setAddHst] = useState(false);
+  const [notes, setNotes] = useState('');
   const [reportItems, setReportItems] = useState<PhotoReportDraftItem[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const validLines = lineItems.filter(li => li.description.trim() && li.qty > 0 && li.unit_price > 0);
+  const itemsSubtotal = Math.round(validLines.reduce((s, li) => s + li.qty * li.unit_price, 0) * 100) / 100;
+  const hstAmount = addHst ? Math.round(itemsSubtotal * HST_RATE * 100) / 100 : 0;
+  const grandTotal = Math.round((itemsSubtotal + hstAmount) * 100) / 100;
+  const useLineItems = validLines.length > 0;
 
   const availableMedia = form.customer_name.trim()
     ? logPhotos.filter(p => captionMatchesCustomer(p.caption, form.customer_name, ''))
@@ -317,7 +413,8 @@ function AddInvoiceModal({ jobs, nextNumber, onClose, onAdd }: {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.customer_name.trim() || !form.amount) { setError('Customer name and amount are required'); return; }
+    if (!form.customer_name.trim()) { setError('Customer name is required'); return; }
+    if (!useLineItems && !form.amount) { setError('Enter an amount or add at least one line item'); return; }
     if (reportItems.length > 0 && reportItems.length < 2) { setError('Attach at least 2 photos for the Job Site Photo Report (or none at all)'); return; }
     setSaving(true);
     setError(null);
@@ -327,11 +424,14 @@ function AddInvoiceModal({ jobs, nextNumber, onClose, onAdd }: {
         job_id: form.job_id || null,
         customer_id: null,
         customer_name: form.customer_name.trim(),
-        amount: parseFloat(form.amount) || 0,
+        amount: useLineItems ? grandTotal : parseFloat(form.amount) || 0,
         status: 'draft',
         sent_at: null,
         paid_at: null,
         photo_report: reportItems.length >= 2 ? draftToReportItems(reportItems) : null,
+        line_items: useLineItems ? validLines : null,
+        hst_applied: useLineItems ? addHst : false,
+        invoice_notes: notes.trim() || null,
       });
     } catch (err) { console.error('Add invoice failed:', err); setError('Could not add the invoice. Please try again.'); } finally { setSaving(false); }
   };
@@ -352,7 +452,63 @@ function AddInvoiceModal({ jobs, nextNumber, onClose, onAdd }: {
             </select>
           </div>
           <div><label className="label">Customer Name *</label><input className="input" value={form.customer_name} onChange={e => setForm(f => ({ ...f, customer_name: e.target.value }))} placeholder="John Smith" /></div>
-          <div><label className="label">Amount ($) *</label><input className="input" type="number" value={form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} placeholder="1500" /></div>
+          <div><label className="label">Amount ($) *{useLineItems ? ' — auto-calculated from line items' : ''}</label><input className="input" type="number" value={useLineItems ? String(grandTotal) : form.amount} onChange={e => setForm(f => ({ ...f, amount: e.target.value }))} disabled={useLineItems} placeholder="1500" /></div>
+
+          <div className="rounded-xl border border-navy-700 p-3 space-y-2">
+            <p className="label mb-0">Line Items (Labor & Materials)</p>
+            {lineItems.map((li, idx) => (
+              <div key={idx} className="rounded-lg bg-navy-900/60 p-2 space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className={`inline-block rounded px-1.5 py-0.5 text-[9px] font-bold uppercase shrink-0 ${li.kind === 'material' ? 'bg-teal-900/60 text-teal-300' : 'bg-gold-900/50 text-gold-300'}`}>{li.kind === 'material' ? 'Material' : 'Labor'}</span>
+                  <input
+                    className="input text-xs py-1 flex-1"
+                    value={li.description}
+                    onChange={e => setLineItems(prev => prev.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x)))}
+                    placeholder='e.g. "Christmas Lights Installation Labor (7 Trees)"'
+                  />
+                  {lineItems.length > 1 && (
+                    <button type="button" onClick={() => setLineItems(prev => prev.filter((_, i) => i !== idx))} className="btn-ghost p-1 text-navy-400 hover:text-error-400 shrink-0" aria-label="Remove line">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div>
+                    <label className="text-[9px] text-navy-400 uppercase">Qty</label>
+                    <input className="input text-xs py-1" type="number" min={1} value={li.qty || ''} onChange={e => setLineItems(prev => prev.map((x, i) => (i === idx ? { ...x, qty: Math.max(0, parseInt(e.target.value) || 0) } : x)))} />
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-navy-400 uppercase">Unit $</label>
+                    <input className="input text-xs py-1" type="number" min={0} step="0.01" value={li.unit_price || ''} onChange={e => setLineItems(prev => prev.map((x, i) => (i === idx ? { ...x, unit_price: Math.max(0, parseFloat(e.target.value) || 0) } : x)))} />
+                  </div>
+                  <div>
+                    <label className="text-[9px] text-navy-400 uppercase">Total</label>
+                    <div className="input text-xs py-1 text-right font-semibold text-gold-300">{formatCurrency(li.qty * li.unit_price)}</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setLineItems(prev => [...prev, { description: '', qty: 1, unit_price: 0, kind: 'labor' }])} className="btn-secondary justify-center text-xs py-1.5"><Plus className="w-3.5 h-3.5" /> Add Labor Line</button>
+              <button type="button" onClick={() => setLineItems(prev => [...prev, { description: '', qty: 1, unit_price: 0, kind: 'material' }])} className="btn-secondary justify-center text-xs py-1.5"><Plus className="w-3.5 h-3.5" /> Add Material Line</button>
+            </div>
+            {useLineItems && (
+              <div className="rounded-lg bg-navy-900/80 divide-y divide-navy-700 text-xs">
+                <div className="flex items-center justify-between px-2 py-1.5"><span className="text-navy-300">Subtotal</span><span className="font-semibold text-navy-100">{formatCurrency(itemsSubtotal)}</span></div>
+                <div className="flex items-center justify-between px-2 py-1.5"><span className="text-navy-300">HST (13%){!addHst ? ' — $0 for cash' : ''}</span><span className="font-semibold text-navy-100">{formatCurrency(hstAmount)}</span></div>
+                <div className="flex items-center justify-between px-2 py-1.5"><span className="text-navy-200 font-semibold">Grand Total</span><span className="font-bold text-gold-400">{formatCurrency(grandTotal)}</span></div>
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-xs text-navy-200 cursor-pointer">
+              <input type="checkbox" checked={addHst} onChange={e => setAddHst(e.target.checked)} className="w-4 h-4 accent-gold-400" />
+              Add 13% HST (unchecked = $0 HST for cash payment)
+            </label>
+          </div>
+
+          <div>
+            <label className="label">Invoice Notes (optional)</label>
+            <textarea className="input min-h-[60px]" value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. Work completed Nov 29 — warranty 1 year on materials" />
+          </div>
 
           <AttachJobPhotosPicker
             availableMedia={availableMedia}

@@ -62,6 +62,13 @@ export interface Job {
   created_at: string;
 }
 
+export interface InvoiceLineItem {
+  description: string;
+  qty: number;
+  unit_price: number;
+  kind: 'labor' | 'material';
+}
+
 export interface Invoice {
   id: string;
   number: string;
@@ -73,6 +80,9 @@ export interface Invoice {
   sent_at: string | null;
   paid_at: string | null;
   photo_report?: InvoicePhotoReportEntry[] | null;
+  line_items?: InvoiceLineItem[] | null;
+  hst_applied?: boolean;
+  invoice_notes?: string | null;
   created_at: string;
 }
 
