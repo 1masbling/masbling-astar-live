@@ -12,7 +12,7 @@ import { InvoiceStatusBadge } from '@/components/StatusBadges';
 import { exportInvoicesCsv } from '@/lib/export';
 import { getJobPhotoLog, subscribeToJobPhotoLog } from '@/lib/job-photo-log';
 import { captionMatchesCustomer, draftToReportItems, type PhotoReportDraftItem } from '@/lib/photo-report';
-import { invoiceWhatsAppMessage, reviewRequestMessage, whatsappUrl, emailUrl } from '@/lib/road-links';
+import { reviewRequestMessage, whatsappUrl, emailUrl } from '@/lib/road-links';
 import type { InvoiceLineItem } from '@/lib/types';
 
 const HST_RATE = 0.13;
@@ -30,27 +30,57 @@ function invoiceTotals(inv: Pick<Invoice, 'amount' | 'line_items' | 'hst_applied
   return { subtotal, hst, grand: Math.round((subtotal + hst) * 100) / 100 };
 }
 
+const INVOICE_ETFANSFER_LINE = 'Please send an Interac e-Transfer to masblingteam1@gmail.com (Auto-Deposit enabled — no security question needed).';
+const INVOICE_SIGNOFF = 'Clean gutters, protected homes! #MasblingAstarServices';
+
+function invoiceGreeting(inv: Invoice, serviceLabel: string): string {
+  const servicePart = serviceLabel ? ` for ${serviceLabel}` : '';
+  return `Hi ${inv.customer_name.trim() || 'there'}, here is your invoice ${inv.number}${servicePart} from Masbling Astar Services:`;
+}
+
+function invoiceTotalsBlock(inv: Invoice): string[] {
+  const { subtotal, hst, grand } = invoiceTotals(inv);
+  return [
+    `Subtotal: ${formatCurrency(subtotal)}`,
+    inv.hst_applied ? `HST (13%): ${formatCurrency(hst)}` : 'HST: $0.00 (Cash)',
+    `Grand Total: ${formatCurrency(grand)}`,
+  ];
+}
+
+function invoiceItemLines(inv: Invoice): string[] {
+  const items = Array.isArray(inv.line_items) ? inv.line_items : [];
+  return items.map(li =>
+    `• [${li.kind === 'material' ? 'Material' : 'Labor'}] ${li.description} — ${li.qty} × ${formatCurrency(li.unit_price)} = ${formatCurrency(invoiceLineTotal(li))}`,
+  );
+}
+
+function invoiceNotesLine(inv: Invoice): string {
+  return inv.invoice_notes?.trim() ? `Notes: ${inv.invoice_notes.trim()}` : '';
+}
+
 function invoiceWhatsAppItemized(inv: Invoice, serviceLabel: string): string {
   const items = Array.isArray(inv.line_items) ? inv.line_items : [];
-  const { subtotal, hst, grand } = invoiceTotals(inv);
   if (items.length === 0) {
-    return invoiceWhatsAppMessage(inv.customer_name, inv.number, serviceLabel, formatCurrency(inv.amount));
+    return [
+      invoiceGreeting(inv, serviceLabel),
+      '',
+      `Total: ${formatCurrency(inv.amount)}`,
+      '',
+      invoiceNotesLine(inv),
+      INVOICE_ETFANSFER_LINE,
+      INVOICE_SIGNOFF,
+    ].filter(Boolean).join('\n');
   }
-  const lines = items.map(li =>
-    `- [${li.kind === 'material' ? 'Material' : 'Labor'}] ${li.description} — ${li.qty} x ${li.unit_price.toFixed(2)} = ${invoiceLineTotal(li).toFixed(2)}`,
-  );
-  const hstLabel = inv.hst_applied ? `HST (13%): ${hst.toFixed(2)}` : 'HST: $0.00 (cash)';
   return [
-    `Hi ${inv.customer_name.trim().split(/\s+/)[0] || 'there'}, here is your itemized invoice ${inv.number} from Masbling Astar Services:`,
+    invoiceGreeting(inv, serviceLabel),
     '',
-    ...lines,
+    ...invoiceItemLines(inv),
     '',
-    `Subtotal: ${subtotal.toFixed(2)}`,
-    hstLabel,
-    `Grand Total: ${grand.toFixed(2)}`,
+    ...invoiceTotalsBlock(inv),
     '',
-    inv.invoice_notes?.trim() ? `Notes: ${inv.invoice_notes.trim()}` : '',
-    'Please send an Interac e-Transfer to masblingteam1@gmail.com (Auto-Deposit enabled — no security question needed). Thank you for your business! #MasblingAstarServices',
+    invoiceNotesLine(inv),
+    INVOICE_ETFANSFER_LINE,
+    INVOICE_SIGNOFF,
   ].filter(Boolean).join('\n');
 }
 
@@ -60,32 +90,27 @@ function invoiceEmailSubject(inv: Invoice): string {
 
 function invoiceEmailBody(inv: Invoice, serviceLabel: string): string {
   const items = Array.isArray(inv.line_items) ? inv.line_items : [];
-  const { subtotal, hst, grand } = invoiceTotals(inv);
-  const serviceLine = serviceLabel ? `Service: ${serviceLabel}\n` : '';
   if (items.length === 0) {
     return [
-      `Hi ${inv.customer_name.trim().split(/\s+/)[0] || 'there'},`,
+      invoiceGreeting(inv, serviceLabel),
       '',
-      `Here is your invoice ${inv.number} from Masbling Astar Services.`,
-      serviceLine,
       `Total: ${formatCurrency(inv.amount)}`,
       '',
-      'Please send an Interac e-Transfer to masblingteam1@gmail.com (Auto-Deposit enabled — no security question needed). Thank you for your business! #MasblingAstarServices',
-    ].filter(l => l !== '').join('\n');
+      invoiceNotesLine(inv),
+      INVOICE_ETFANSFER_LINE,
+      INVOICE_SIGNOFF,
+    ].filter(Boolean).join('\n');
   }
   return [
-    `Hi ${inv.customer_name.trim().split(/\s+/)[0] || 'there'},`,
+    invoiceGreeting(inv, serviceLabel),
     '',
-    `Here is your itemized invoice ${inv.number} from Masbling Astar Services.`,
-    serviceLine,
-    ...items.map(li => `- [${li.kind === 'material' ? 'Material' : 'Labor'}] ${li.description} — ${li.qty} x ${li.unit_price.toFixed(2)} = ${invoiceLineTotal(li).toFixed(2)}`),
+    ...invoiceItemLines(inv),
     '',
-    `Subtotal: ${subtotal.toFixed(2)}`,
-    inv.hst_applied ? `HST (13%): ${hst.toFixed(2)}` : 'HST: $0.00 (cash)',
-    `Grand Total: ${grand.toFixed(2)}`,
+    ...invoiceTotalsBlock(inv),
     '',
-    inv.invoice_notes?.trim() ? `Notes: ${inv.invoice_notes.trim()}` : '',
-    'Please send an Interac e-Transfer to masblingteam1@gmail.com (Auto-Deposit enabled — no security question needed). Thank you for your business! #MasblingAstarServices',
+    invoiceNotesLine(inv),
+    INVOICE_ETFANSFER_LINE,
+    INVOICE_SIGNOFF,
   ].filter(Boolean).join('\n');
 }
 import { LOGO_SRC } from '@/lib/watermark';
@@ -272,7 +297,7 @@ function InvoicesPanel({ invoices }: { invoices: Invoice[] }) {
                 {inv.status === 'draft' && <button onClick={() => updateInvoiceStatus(inv.id, 'sent')} className="btn-secondary text-xs py-1.5 px-3"><Send className="w-3 h-3" /> Mark Sent</button>}
                 {(inv.status === 'sent' || inv.status === 'overdue') && <button onClick={() => updateInvoiceStatus(inv.id, 'paid')} className="btn-primary text-xs py-1.5 px-3"><CheckCircle2 className="w-3 h-3" /> Mark Paid</button>}
                 {(inv.status === 'draft' || inv.status === 'sent' || inv.status === 'overdue') && (
-                  <button onClick={() => handleWhatsAppInvoice(inv)} className="btn-secondary text-xs py-1.5 px-3" title={phoneFor(inv) ? 'Open WhatsApp with the invoice details' : 'No phone on file — copies the message to your clipboard'}>
+                  <button onClick={() => handleWhatsAppInvoice(inv)} className="btn-secondary text-xs py-1.5 px-3" title={phoneFor(inv) ? 'Open WhatsApp with the itemized invoice' : 'No phone on file — copies the message to your clipboard'}>
                     <MessageCircle className="w-3 h-3" /> {copied === inv.id ? 'Copied!' : 'Send via WhatsApp'}
                   </button>
                 )}
@@ -316,7 +341,11 @@ function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, 
     if (email) window.location.href = emailUrl(email, invoiceEmailSubject(invoice), invoiceEmailBody(invoice, serviceLabel));
   };
   const handleWhatsApp = () => {
-    if (phone) window.open(whatsappUrl(phone, invoiceWhatsAppItemized(invoice, serviceLabel)), '_blank', 'noopener,noreferrer');
+    if (phone) {
+      window.open(whatsappUrl(phone, invoiceWhatsAppItemized(invoice, serviceLabel)), '_blank', 'noopener,noreferrer');
+      return;
+    }
+    navigator.clipboard?.writeText(invoiceWhatsAppItemized(invoice, serviceLabel));
   };
   return (
     <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-navy-950/80 backdrop-blur-sm p-0 md:p-4" onClick={onClose}>
@@ -442,9 +471,13 @@ function InvoicePreviewModal({ invoice, job, phone, email, onClose, onMarkSent, 
         <div className="flex flex-wrap items-center gap-2 print:hidden" onClick={e => e.stopPropagation()}>
           {invoice.status === 'draft' && <button onClick={onMarkSent} className="btn-secondary flex-1"><Send className="w-4 h-4" /> Mark Sent</button>}
           {(invoice.status === 'sent' || invoice.status === 'overdue') && <button onClick={onMarkPaid} className="btn-primary flex-1"><CheckCircle2 className="w-4 h-4" /> Mark Paid</button>}
-          {phone && (
+          {phone ? (
             <button onClick={handleWhatsApp} className="btn-secondary flex-1" title="Open WhatsApp with the itemized invoice">
-              <MessageCircle className="w-4 h-4" /> WhatsApp
+              <MessageCircle className="w-4 h-4" /> Send via WhatsApp
+            </button>
+          ) : (
+            <button onClick={handleWhatsApp} className="btn-secondary flex-1" title="No phone on file — copies the itemized message to your clipboard">
+              <MessageCircle className="w-4 h-4" /> Copy WhatsApp Msg
             </button>
           )}
           {email && (
