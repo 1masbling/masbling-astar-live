@@ -31,6 +31,8 @@ const SERVICE_DESCRIPTIONS: Record<string, string> = {
   downpipes: 'Downpipe installation and repair ensures proper drainage away from your foundation. We install new downpipes, repair or replace damaged sections, and add extensions where needed to direct water safely away from your home. Proper downpipe function prevents basement flooding, foundation cracks, and soil erosion around your property.',
   'leaks-sealing': 'Expert leak detection and sealing to stop water damage before it becomes costly. We locate the source of leaks using thorough inspection techniques, seal them with durable waterproof materials, and provide recommendations to prevent future issues. Whether it is a roof leak, window leak, or plumbing-related water intrusion, we respond quickly to protect your property.',
   handyman: 'General handyman services for all those repairs and improvements around your home or business. From drywall patches and paint touch-ups to door adjustments, fixture installations, and minor electrical or plumbing tasks, our skilled team handles a wide range of projects with professionalism and attention to detail. No job is too small.',
+  'heated-wire-cable-installation': 'Heated wire and roof de-icing cable installation protects your gutters, downpipes, and roof edge through Ontario winters. We professionally install self-regulating heating cables along eavestroughs, downpipes, and roof edges to melt snow and keep water draining — preventing ice dams, icicles, frozen gutters, and the leaks they cause. Recommended every fall before the first freeze.',
+  'christmas-lights-installation-removal': 'Professional Christmas lights installation and removal for homes and businesses across Brampton and the GTA. We safely install your display along rooflines, eavestroughs, trees, and windows using proper clips and commercial-grade equipment — no ladders on your part — and return after the holidays to take everything down and make it storage-ready.',
   soffit: 'Professional soffit installation, repair, and maintenance to protect your roofline and improve attic ventilation. We inspect for damage, rot, or pest entry points, replace deteriorated panels, and ensure proper airflow to prevent moisture buildup and extend the life of your roof. Quality soffit work keeps your home breathing properly and looking sharp.',
   fascia: 'Expert fascia board installation and repair to keep your roof edge strong, straight, and weather-tight. We replace rotted or damaged fascia, secure loose sections, and seal gaps to prevent water intrusion and pest access. Properly maintained fascia supports your gutter system and gives your home a clean, finished exterior look.',
 };
@@ -45,7 +47,7 @@ const PROCESS_STEPS = [
 const STATS = [
   { icon: Users, label: 'Happy Customers', value: '500+' },
   { icon: Clock, label: 'Years in Business', value: '10+' },
-  { icon: Award, label: 'Services Offered', value: '9' },
+  { icon: Award, label: 'Services Offered', value: '11' },
   { icon: Shield, label: 'Satisfaction', value: '100%' },
 ];
 
@@ -116,11 +118,25 @@ export default function Website() {
     [],
   );
 
-  const activeFaqs: { id: string; question: string; answer: string }[] = [];
-  const activeAreas: { id: string; name: string }[] = [];
+  const activeFaqs = [
+    { id: 'faq-1', question: 'How much does gutter cleaning cost in Brampton and the GTA?', answer: 'Gutter cleaning in Brampton and the GTA starts at $190 for a typical home. Final pricing depends on the height and length of your eavestroughs and how much debris has built up. We always confirm the exact price in a free, no-obligation estimate before any work begins.' },
+    { id: 'faq-2', question: 'How do heated roof cables prevent ice dams?', answer: 'Heated wire (roof de-icing) cables run along your roof edge and inside gutters and downpipes to melt snow and keep water draining. That prevents the ice dams and frozen gutters that cause leaks during Ontario freeze-thaw cycles. We install and safely connect them to your power source each fall.' },
+    { id: 'faq-3', question: 'Do you repair soffit and fascia?', answer: 'Yes. We replace rotted or damaged fascia boards, install new soffit panels, and reseal gaps so your roofline stays weather-tight and your attic stays ventilated. Damaged fascia is one of the most common causes of sagging gutters.' },
+    { id: 'faq-4', question: 'Can you reroute or repair downpipes?', answer: 'Absolutely. We install, repair, and reroute downpipes so water drains away from your foundation instead of pooling beside it — one of the simplest ways to prevent basement leaks and foundation cracks.' },
+    { id: 'faq-5', question: 'Are you licensed and insured?', answer: 'Yes. Masbling Astar Services is fully licensed and insured to work across Brampton, Mississauga, Caledon, Vaughan, Woodbridge, Etobicoke, and Toronto. Every job is done safely and to code.' },
+    { id: 'faq-6', question: 'Do you offer free estimates?', answer: 'Yes — every service comes with a free, no-obligation estimate. Use our instant estimate tool, book online, or call 437-440-4072 and we will provide a clear upfront quote before any work begins.' },
+  ];
+  const activeAreas = [
+    { id: 'area-brampton', name: 'Brampton' },
+    { id: 'area-mississauga', name: 'Mississauga' },
+    { id: 'area-caledon', name: 'Caledon' },
+    { id: 'area-vaughan', name: 'Vaughan / Woodbridge' },
+    { id: 'area-toronto', name: 'Toronto / Etobicoke' },
+  ];
 
   const navItems = [
     { label: 'Services', id: 'services' },
+    { label: 'Service Areas', id: 'areas' },
     { label: 'How It Works', id: 'process' },
     { label: 'About', id: 'about' },
     { label: 'Why Us', id: 'why-us' },
@@ -432,23 +448,29 @@ export default function Website() {
 
       {/* Service Areas */}
       {activeAreas.length > 0 && (
-        <section className="py-14 sm:py-20 px-4 sm:px-6 bg-navy-900/50">
+        <section id="areas" className="py-14 sm:py-20 px-4 sm:px-6 bg-navy-900/50">
           <div className="max-w-5xl mx-auto">
             <div className="text-center mb-8 sm:mb-10">
               <p className="text-xs font-bold uppercase tracking-widest text-gold-400 mb-2">Service Areas</p>
-              <h2 className="font-display text-2xl sm:text-4xl font-bold text-white mb-3">Where We Work</h2>
+              <h2 className="font-display text-2xl sm:text-4xl font-bold text-white mb-3">GTA Service Areas We Cover</h2>
               <p className="text-sm text-navy-300 max-w-xl mx-auto">
-                {companyName} proudly serves homeowners and businesses across Brampton and the Greater Toronto Area.
-                If your city is listed below, we can be at your door — and if you are just outside these areas, give us
-                a call and we will do our best to accommodate.
+                {companyName} proudly serves homeowners and businesses across Brampton, Mississauga, Caledon,
+                Vaughan / Woodbridge, Toronto / Etobicoke, and the Greater Toronto Area. If your city is listed
+                below, we can be at your door — and if you are just outside these areas, give us a call and we
+                will do our best to accommodate.
               </p>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {activeAreas.map(area => (
-                <div key={area.id} className="card flex items-center gap-2.5 p-3">
-                  <MapPin className="w-4 h-4 text-gold-400 shrink-0" />
-                  <span className="text-sm font-medium text-navy-100">{area.name}</span>
+                <div key={area.id} className="card p-4 text-left">
+                  <div className="flex items-center gap-2.5 mb-2">
+                    <MapPin className="w-4 h-4 text-gold-400 shrink-0" />
+                    <span className="text-sm font-semibold text-navy-100">{area.name}</span>
+                  </div>
+                  <p className="text-[11px] text-navy-300 leading-relaxed">
+                    Gutter cleaning, eavestrough repair, downpipe rerouting, soffit & fascia repair, and heated roof cable installation in {area.name}.
+                  </p>
                 </div>
               ))}
             </div>

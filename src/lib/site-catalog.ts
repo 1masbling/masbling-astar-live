@@ -13,4 +13,4 @@ export const SITE_CATALOG_SERVICES: SiteCatalogService[] = [
   { key: 'vent-replacement', label: 'Vent Replacement' },
   { key: 'heated-wire-cable-installation', label: 'Heated Wire/Cable Installation' },
   { key: 'christmas-lights-installation-removal', label: 'Christmas Lights Installation & Removal' },
-];
+];;

@@ -203,6 +203,28 @@ function AuthedApp() {
   const [publicView, setPublicView] = useState<string | null>(null);
 
   useEffect(() => {
+    // Misspelled legacy paths: land the visitor on the homepage instead of a 404.
+    const path = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (path === '/masbling-astar-servies' || path === '/masbling-astar-services') {
+      window.history.replaceState(null, '', '/');
+    }
+  }, []);
+
+  useEffect(() => {
+    // The staff sign-in page must never appear in search results.
+    const isAdminPath = window.location.pathname.replace(/\/+$/, '') === '/admin';
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (isAdminPath) {
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'robots';
+        document.head.appendChild(meta);
+      }
+      meta.content = 'noindex, nofollow';
+    }
+  }, []);
+
+  useEffect(() => {
     const checkHash = () => {
       const hash = window.location.hash.replace('#', '');
       setPublicView(hash || null);

@@ -51,6 +51,8 @@ export const SERVICE_ICONS: Record<string, string> = {
   handyman: 'Wrench',
   soffit: 'Layers',
   fascia: 'GalleryVerticalEnd',
+  'heated-wire-cable-installation': 'HeatedWire',
+  'christmas-lights-installation-removal': 'ChristmasLights',
 };
 
 export const JOB_STATUSES: { key: JobStatus; label: string; color: string; bg: string; border: string }[] = [

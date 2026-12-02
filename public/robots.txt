@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /admin
 Disallow: /dashboard
 Disallow: /billing
 Disallow: /customers
@@ -11,4 +12,4 @@ Disallow: /pipeline
 Disallow: /settings
 Disallow: /field-app
 
-Sitemap: https://masblingastarservices.com/sitemap.xml
+Sitemap: https://www.masblingastarservices.com/sitemap.xml

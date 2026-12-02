@@ -53,6 +53,8 @@ export function formatDuration(minutes: number): string {
 const SERVICE_KEY_LABELS: Record<string, string> = {
   gutter: 'Gutter Cleaning / Eavestrough',
   gutter_cleaning: 'Gutter Cleaning / Eavestrough',
+  'heated-wire-cable-installation': 'Heated Wire / Cable Installation',
+  'christmas-lights-installation-removal': 'Christmas Lights Installation & Removal',
 };
 
 export function serviceDisplayName(key: string): string {

@@ -41,6 +41,7 @@ export default function HeroProjectPhotos() {
           src={tile.url}
           alt={tile.alt}
           loading="lazy"
+          decoding="async"
           className={`rounded-2xl object-cover h-48 sm:h-64 w-full ${index === 1 ? 'mt-6' : ''} ${tiles.length === 1 ? 'col-span-2' : ''}`}
         />
       ))}

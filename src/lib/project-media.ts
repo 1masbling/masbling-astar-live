@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { compressImageForUpload } from '@/lib/image-compress';
 
 const BUCKET = 'calculator-uploads';
 const MAX_FILES = 10;
@@ -33,11 +34,16 @@ export async function uploadProjectFiles(files: File[]): Promise<ProjectMediaRef
 
   for (const [index, file] of files.entries()) {
     const path = `${folder}/${index}-${safeFileName(file.name)}`;
+    // Images are compressed in the browser (max 1280px, WebP ~0.78, <200 KB)
+    // before upload so multi-megabyte originals never burn storage egress.
+    const payload = file.type.startsWith('video/') ? file : await compressImageForUpload(file);
+    const contentType = payload === file ? file.type : payload.type;
+    const uploadName = payload === file ? file.name : `${file.name.replace(/\.[^.]+$/, '')}.webp`;
     const { error } = await supabase.storage
       .from(BUCKET)
-      .upload(path, file, { contentType: file.type, upsert: false, cacheControl: '31536000' });
+      .upload(path, payload, { contentType, upsert: false, cacheControl: '31536000' });
     if (error) throw new Error(`Could not upload ${file.name}.`);
-    media.push({ path, name: file.name, type: file.type, size: file.size });
+    media.push({ path, name: uploadName, type: contentType, size: payload.size });
   }
 
   return media;

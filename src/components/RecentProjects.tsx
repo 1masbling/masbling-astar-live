@@ -1,5 +1,6 @@
 import { Camera, Loader2 } from 'lucide-react';
 import { type ProjectPhoto } from '@/lib/project-photos';
+import { withImageTransform } from '@/lib/job-photos';
 import { LOGO_SRC } from '@/lib/watermark';
 import { useProjectPhotos } from '@/lib/use-project-photos';
 import BeforeAfterSlider from '@/components/BeforeAfterSlider';
@@ -13,7 +14,7 @@ function ProjectCard({ project }: { project: ProjectPhoto }) {
     <article className="overflow-hidden rounded-2xl border border-navy-800 bg-navy-900">
       {single ? (
         <div className="relative aspect-[4/3] overflow-hidden bg-navy-950">
-          <img src={singleUrl} alt={`${project.title} ${singleLabel.toLowerCase()}`} loading="lazy" className="w-full h-full object-cover" />
+          <img src={withImageTransform(singleUrl)} alt={`${project.title} ${singleLabel.toLowerCase()}`} loading="lazy" decoding="async" className="w-full h-full object-cover" />
           <span className="absolute top-3 left-3 rounded-full bg-navy-950/80 px-2.5 py-1 text-[11px] font-semibold text-gold-300">{singleLabel}</span>
         </div>
       ) : (

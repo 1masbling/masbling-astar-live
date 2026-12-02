@@ -52,6 +52,7 @@ export default function BeforeAfterSlider({
         src={afterImage}
         alt={afterLabel}
         loading="lazy"
+        decoding="async"
         className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         draggable={false}
       />
@@ -61,6 +62,7 @@ export default function BeforeAfterSlider({
         src={beforeImage}
         alt={beforeLabel}
         loading="lazy"
+        decoding="async"
         className="absolute inset-0 w-full h-full object-cover pointer-events-none"
         style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }}
         draggable={false}

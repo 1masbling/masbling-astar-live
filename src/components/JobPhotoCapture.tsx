@@ -155,7 +155,7 @@ export default function JobPhotoCapture({ jobId }: { jobId: string }) {
           <div className="grid grid-cols-3 gap-2">
             {jobPhotos.map(p => (
               <div key={p.id} className="relative aspect-square overflow-hidden rounded-lg bg-navy-800">
-                <img src={p.photo_url} alt={p.caption || 'Job photo'} loading="lazy" className="w-full h-full object-cover" />
+                <img src={p.photo_url} alt={p.caption || 'Job photo'} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                 {p.phase && (
                   <span className="absolute bottom-1 left-1 rounded bg-navy-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-navy-100">
                     {p.phase === 'before' ? 'Before' : 'After'}

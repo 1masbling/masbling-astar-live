@@ -1,5 +1,6 @@
 import { ArrowRight, Camera } from 'lucide-react';
 import { LOGO_SRC } from '@/lib/watermark';
+import { withImageTransform } from '@/lib/job-photos';
 import { useProjectPhotos } from '@/lib/use-project-photos';
 import BeforeAfterSlider from '@/components/BeforeAfterSlider';
 
@@ -30,7 +31,7 @@ export default function BeforeAfterShowcase() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
           {pairs.map(({ project, before, after }) => (
             <figure key={project.id} className="overflow-hidden rounded-2xl border border-navy-800 bg-navy-900">
-              <BeforeAfterSlider beforeImage={before} afterImage={after} logoUrl={LOGO_SRC} />
+              <BeforeAfterSlider beforeImage={withImageTransform(before)} afterImage={withImageTransform(after)} logoUrl={LOGO_SRC} />
               <figcaption className="p-4">
                 <p className="font-display text-base font-bold text-white truncate">{project.title}</p>
                 <p className="text-xs text-navy-300 mt-0.5 truncate">{project.serviceLabel} · {project.city}</p>

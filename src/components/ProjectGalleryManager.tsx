@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Images, Loader2, Plus, Share2, Star, Trash2, X } from 'lucide-react';
 import { deleteProjectPhoto, fetchProjectPhotos, setProjectFeatured, type ProjectPhoto } from '@/lib/project-photos';
+import { withImageTransform } from '@/lib/job-photos';
 import { fetchPhotoBlob, shareOrDownloadZip, type BundledPhoto } from '@/lib/photo-bundle';
 import ProjectPhotoForm from '@/components/ProjectPhotoForm';
 
@@ -17,7 +18,7 @@ function PhotoThumb({ url, label }: { url: string | null; label: string }) {
   return (
     <div className="relative aspect-square overflow-hidden rounded-lg bg-navy-950">
       {url ? (
-        <img src={url} alt={`${label} photo`} loading="lazy" className="w-full h-full object-cover" />
+        <img src={url ? withImageTransform(url) : url} alt={`${label} photo`} loading="lazy" decoding="async" className="w-full h-full object-cover" />
       ) : (
         <div className="flex h-full items-center justify-center text-[10px] text-navy-500">No {label.toLowerCase()} photo</div>
       )}
